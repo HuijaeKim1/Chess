@@ -1,8 +1,8 @@
 #include <vector>
 #include <iostream>
-#include "MoveGenerator.hpp"
 #include <utility>
 #include <array>
+#include "MoveGenerator.hpp"
 using namespace std;
 
 bool MoveGenerator::isInsideBoard(int row, int col){
@@ -602,4 +602,49 @@ bool MoveGenerator::isThreefoldRepetition(const Board& board){
 // Check whether the current position has occurred at least five times
 bool MoveGenerator::isFivefoldRepetition(const Board& board){
     return board.getPositionCount() >= 5;
+}
+
+
+// Determine the current status of the game
+GameStatus MoveGenerator::getGameStatus(const Board& board){
+    Color currentTurn = board.getCurrentTurn();
+
+    // Check for checkmate
+    if (isCheckmate(board)){
+        return (currentTurn == Color::White) ? GameStatus::BlackWins : GameStatus::WhiteWins;
+    }
+
+    if (isStalemate(board)) {
+        return GameStatus::DrawStalemate;
+    }
+
+    // Check for insufficient material
+    if (isInsufficientMaterial(board)){
+        return GameStatus::DrawInsufficientMaterial;
+    }
+
+    // Check for the 75-move rule
+    if (isSeventyFiveMoveRule(board)){
+        return GameStatus::DrawSeventyFiveMoveRule;
+    }
+
+    // Check for fivefold repetition
+    if (isFivefoldRepetition(board)){
+        return GameStatus::DrawFivefoldRepetition;
+    }
+
+    // If no game-ending condition is met
+    return GameStatus::Ongoing;
+}
+
+// Determine whether the current player can claim a draw
+bool MoveGenerator::canClaimDraw(const Board& board){
+
+    // A draw cannot be claimed if the game has already ended
+    if (getGameStatus(board) != GameStatus::Ongoing){
+        return false;
+    }
+
+    // Check for either claimable draw condition
+    return isFiftyMoveRule(board) || isThreefoldRepetition(board);
 }

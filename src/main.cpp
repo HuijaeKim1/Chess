@@ -1,9 +1,8 @@
 #include <iostream>
-#include <string>
-#include <vector>
 #include "Board.hpp"
 #include "Move.hpp"
 #include "MoveGenerator.hpp"
+#include "GameStatus.hpp"
 
 int passed = 0;
 int failed = 0;
@@ -23,14 +22,6 @@ void check(bool condition, const char* description){
     }
 }
 
-// Execute one complete knight movement cycle
-void knightCycle(Board& board){
-    board.makeMove(Move(7, 6, 5, 5));
-    board.makeMove(Move(0, 6, 2, 5));
-    board.makeMove(Move(5, 5, 7, 6));
-    board.makeMove(Move(2, 5, 0, 6));
-}
-
 // Create a board containing only two kings
 Board createKingsOnlyBoard(){
     Board board;
@@ -42,371 +33,363 @@ Board createKingsOnlyBoard(){
     return board;
 }
 
-// Test initial position serialization
-void testInitialPosition(){
-    Board board;
-
-    std::string key = board.getPositionKey();
-
-    std::string expected =
-        "rnbqkbnr"
-        "pppppppp"
-        "........"
-        "........"
-        "........"
-        "........"
-        "PPPPPPPP"
-        "RNBQKBNR"
-        "wKQkq--";
-
-    check(key.length() == 71, "Position key contains 71 characters");
-
-    check(key == expected, "Starting position key is correctly serialized");
-
-    check(board.getPositionCount() == 1, "Starting position is recorded once");
-
-    check(!MoveGenerator::isThreefoldRepetition(board), "No initial threefold repetition");
-
-    check(!MoveGenerator::isFivefoldRepetition(board), "No initial fivefold repetition");
+// Execute one complete knight cycle
+void knightCycle(Board& board, bool trackHistory = true){
+    board.makeMove(Move(7, 6, 5, 5), trackHistory);
+    board.makeMove(Move(0, 6, 2, 5), trackHistory);
+    board.makeMove(Move(5, 5, 7, 6), trackHistory);
+    board.makeMove(Move(2, 5, 0, 6), trackHistory);
 }
 
-// Test changes in piece placement
-void testPiecePlacement(){
+// Test starting position
+void testStartingPosition(){
     Board board;
 
-    std::string original = board.getPositionKey();
+    check(MoveGenerator::getGameStatus(board) == GameStatus::Ongoing,
+          "Starting position is ongoing");
 
-    board.makeMove(Move(6, 4, 4, 4));
-
-    check(board.getPositionKey() != original, "Moving a piece changes position key");
-
-    check(board.getPositionCount() == 1, "New position has an occurrence count of one");
-
-    check(board.getPositionKey()[36] == 'P', "Moved white pawn is serialized correctly");
-
-    check(board.getPositionKey()[52] == '.', "Original pawn square is serialized as empty");
+    check(!MoveGenerator::canClaimDraw(board),
+          "Draw cannot be claimed at starting position");
 }
 
-// Test current turn serialization
-void testCurrentTurn(){
+// Test check without checkmate
+void testCheck(){
     Board board = createKingsOnlyBoard();
 
-    std::string whiteKey = board.getPositionKey();
+    board.setPiece(3, 4, Piece(PieceType::Rook, Color::Black));
 
-    check(whiteKey[64] == 'w', "White turn is serialized correctly");
+    check(MoveGenerator::isInCheck(board, Color::White),
+          "White king is in check");
 
-    board.makeMove(Move(7, 4, 7, 5));
+    check(MoveGenerator::getGameStatus(board) == GameStatus::Ongoing,
+          "Check without checkmate does not end the game");
 
-    // Restore piece placement without changing the turn
-    board.setPiece(7, 5, Piece());
-    board.setPiece(7, 4, Piece(PieceType::King, Color::White));
-
-    std::string blackKey = board.getPositionKey();
-
-    check(blackKey[64] == 'b', "Black turn is serialized correctly");
-
-    check(whiteKey.substr(0, 64) == blackKey.substr(0, 64) &&
-          whiteKey != blackKey,
-          "Identical pieces with different turns produce different keys");
+    check(!MoveGenerator::canClaimDraw(board),
+          "Being in check alone does not allow a draw claim");
 }
 
-// Test repetition thresholds
-void testRepetition(){
-    Board board;
-
-    std::string initialKey = board.getPositionKey();
-
-    knightCycle(board);
-
-    check(board.getPositionKey() == initialKey, "Knight cycle restores initial position key");
-
-    check(board.getPositionCount() == 2, "Second occurrence is correctly counted");
-
-    check(!MoveGenerator::isThreefoldRepetition(board), "Two occurrences do not trigger threefold");
-
-    knightCycle(board);
-
-    check(board.getPositionCount() == 3, "Third occurrence is correctly counted");
-
-    check(MoveGenerator::isThreefoldRepetition(board), "Threefold repetition detected at exactly three");
-
-    check(!MoveGenerator::isFivefoldRepetition(board), "Three occurrences do not trigger fivefold");
-
-    knightCycle(board);
-
-    check(board.getPositionCount() == 4, "Fourth occurrence is correctly counted");
-
-    check(MoveGenerator::isThreefoldRepetition(board), "Threefold remains true at four occurrences");
-
-    check(!MoveGenerator::isFivefoldRepetition(board), "Four occurrences do not trigger fivefold");
-
-    knightCycle(board);
-
-    check(board.getPositionCount() == 5, "Fifth occurrence is correctly counted");
-
-    check(MoveGenerator::isFivefoldRepetition(board), "Fivefold repetition detected at exactly five");
-
-    knightCycle(board);
-
-    check(board.getPositionCount() == 6, "Sixth occurrence is correctly counted");
-
-    check(MoveGenerator::isThreefoldRepetition(board) && MoveGenerator::isFivefoldRepetition(board),
-          "Both repetition thresholds remain true beyond five occurrences");
-}
-
-// Test that half-move counter does not affect position keys
-void testHalfMoveCounter(){
-    Board board;
-
-    std::string original = board.getPositionKey();
-
-    knightCycle(board);
-
-    check(board.getHalfMoveCounter() == 4, "Half-move counter increases during knight cycle");
-
-    check(board.getPositionKey() == original, "Half-move counter does not affect position key");
-}
-
-// Test that castling rights affect the position key
-void testCastlingRights(){
-    Board board;
-
-    // Clear space for rook movement
-    board.setPiece(6, 7, Piece());
-    board.setPiece(1, 7, Piece());
-
-    std::string original = board.getPositionKey();
-
-    // Move both kingside rooks out and back
-    board.makeMove(Move(7, 7, 6, 7));
-    board.makeMove(Move(0, 7, 1, 7));
-    board.makeMove(Move(6, 7, 7, 7));
-    board.makeMove(Move(1, 7, 0, 7));
-
-    std::string updated = board.getPositionKey();
-
-    check(original.substr(0, 64) == updated.substr(0, 64), "Rook cycle restores identical piece placement");
-
-    check(!board.canCastleKingside(Color::White), "White kingside castling right is revoked");
-
-    check(!board.canCastleKingside(Color::Black), "Black kingside castling right is revoked");
-
-    check(original != updated, "Different castling rights produce different position keys");
-
-    check(updated.substr(65, 4) == "-Q-q", "Castling rights are serialized correctly");
-}
-
-// Test unavailable en passant target
-void testUnavailableEnPassant(){
-    Board board;
-
-    // White moves e2 to e4
-    board.makeMove(Move(6, 4, 4, 4));
-
-    check(board.getEnPassantRow() == 5 && board.getEnPassantCol() == 4,
-          "Double pawn movement creates en passant target");
-
-    // No black pawn can capture en passant
-    check(board.getPositionKey().substr(69, 2) == "--",
-          "Unavailable en passant capture is excluded from position key");
-}
-
-// Test available white en passant capture
-void testWhiteEnPassant(){
-    Board board = createKingsOnlyBoard();
-
-    board.setPiece(3, 4, Piece(PieceType::Pawn, Color::White));
-    board.setPiece(1, 3, Piece(PieceType::Pawn, Color::Black));
-
-    // Switch to Black
-    board.makeMove(Move(7, 4, 7, 5));
-
-    // Black moves d7 to d5
-    board.makeMove(Move(1, 3, 3, 3));
-
-    check(board.getPositionKey().substr(69, 2) == "23",
-          "Legal white en passant target is included in key");
-
-    std::string original = board.getPositionKey();
-
-    // White declines en passant
-    board.makeMove(Move(7, 5, 7, 4));
-
-    check(board.getPositionKey().substr(69, 2) == "--",
-          "Expired en passant target is excluded from key");
-
-    check(board.getPositionKey() != original, "Position key changes after en passant expires");
-}
-
-// Test available black en passant capture
-void testBlackEnPassant(){
-    Board board = createKingsOnlyBoard();
-
-    board.setPiece(4, 3, Piece(PieceType::Pawn, Color::Black));
-    board.setPiece(6, 4, Piece(PieceType::Pawn, Color::White));
-
-    board.makeMove(Move(6, 4, 4, 4));
-
-    check(board.getPositionKey().substr(69, 2) == "54",
-          "Legal black en passant target is included in key");
-}
-
-// Test illegal en passant due to king safety
-void testPinnedEnPassant(){
+// Test White winning by checkmate
+void testWhiteWins(){
     Board board;
     board.clear();
 
-    // White king on h5
-    board.setPiece(3, 7, Piece(PieceType::King, Color::White));
-
-    // Black king on h8
     board.setPiece(0, 7, Piece(PieceType::King, Color::Black));
+    board.setPiece(2, 6, Piece(PieceType::King, Color::White));
+    board.setPiece(1, 5, Piece(PieceType::Queen, Color::White));
 
-    // Black rook on a5
-    board.setPiece(3, 0, Piece(PieceType::Rook, Color::Black));
+    // White delivers checkmate
+    board.makeMove(Move(1, 5, 1, 6));
 
-    // White pawn on e5 and black pawn on d7
-    board.setPiece(3, 4, Piece(PieceType::Pawn, Color::White));
-    board.setPiece(1, 3, Piece(PieceType::Pawn, Color::Black));
+    check(MoveGenerator::getGameStatus(board) == GameStatus::WhiteWins,
+          "White wins when Black is checkmated");
 
-    // Temporary knight movement to switch turns
-    board.setPiece(7, 1, Piece(PieceType::Knight, Color::White));
-    board.makeMove(Move(7, 1, 5, 2));
-
-    // Black moves d7 to d5
-    board.makeMove(Move(1, 3, 3, 3));
-
-    check(board.getEnPassantRow() == 2 && board.getEnPassantCol() == 3,
-          "Pinned en passant position still has a stored target");
-
-    check(board.getPositionKey().substr(69, 2) == "--",
-          "Illegal en passant capture is excluded from position key");
+    check(!MoveGenerator::canClaimDraw(board),
+          "Black cannot claim a draw after checkmate");
 }
 
-// Test identical positions with expired en passant availability
-void testEnPassantPositionDifference(){
+// Test Black winning by checkmate
+void testBlackWins(){
+    Board board;
+    board.clear();
+
+    board.setPiece(7, 7, Piece(PieceType::King, Color::White));
+    board.setPiece(5, 6, Piece(PieceType::King, Color::Black));
+    board.setPiece(6, 6, Piece(PieceType::Queen, Color::Black));
+
+    check(MoveGenerator::getGameStatus(board) == GameStatus::BlackWins,
+          "Black wins when White is checkmated");
+
+    check(!MoveGenerator::canClaimDraw(board),
+          "White cannot claim a draw after checkmate");
+}
+
+// Test Fool's Mate
+void testFoolsMate(){
+    Board board;
+
+    board.makeMove(Move(6, 5, 5, 5));
+    board.makeMove(Move(1, 4, 3, 4));
+    board.makeMove(Move(6, 6, 4, 6));
+
+    check(MoveGenerator::getGameStatus(board) == GameStatus::Ongoing,
+          "Game remains ongoing before final checkmating move");
+
+    board.makeMove(Move(0, 3, 4, 7));
+
+    check(MoveGenerator::getGameStatus(board) == GameStatus::BlackWins,
+          "Fool's Mate produces BlackWins");
+}
+
+// Test stalemate
+void testStalemate(){
+    Board board;
+    board.clear();
+
+    board.setPiece(7, 7, Piece(PieceType::King, Color::White));
+    board.setPiece(5, 6, Piece(PieceType::King, Color::Black));
+    board.setPiece(6, 5, Piece(PieceType::Queen, Color::Black));
+
+    check(MoveGenerator::getGameStatus(board) == GameStatus::DrawStalemate,
+          "Stalemate returns correct draw status");
+
+    check(!MoveGenerator::canClaimDraw(board),
+          "A draw cannot be claimed after stalemate");
+}
+
+// Test insufficient material
+void testInsufficientMaterial(){
     Board board = createKingsOnlyBoard();
 
-    board.setPiece(3, 4, Piece(PieceType::Pawn, Color::White));
-    board.setPiece(1, 3, Piece(PieceType::Pawn, Color::Black));
+    check(MoveGenerator::getGameStatus(board) == GameStatus::DrawInsufficientMaterial,
+          "King vs King automatically draws");
 
-    board.makeMove(Move(7, 4, 7, 5));
-    board.makeMove(Move(1, 3, 3, 3));
+    check(!MoveGenerator::canClaimDraw(board),
+          "Insufficient material does not require a draw claim");
 
-    std::string availableKey = board.getPositionKey();
+    // Add a bishop
+    board.setPiece(5, 2, Piece(PieceType::Bishop, Color::White));
 
-    // Move both kings out and back
-    board.makeMove(Move(7, 5, 7, 4));
-    board.makeMove(Move(0, 4, 0, 5));
-    board.makeMove(Move(7, 4, 7, 5));
-    board.makeMove(Move(0, 5, 0, 4));
+    check(MoveGenerator::getGameStatus(board) == GameStatus::DrawInsufficientMaterial,
+          "King and bishop vs King automatically draws");
 
-    std::string expiredKey = board.getPositionKey();
+    // Add a knight
+    board.setPiece(5, 5, Piece(PieceType::Knight, Color::White));
 
-    check(availableKey.substr(0, 69) == expiredKey.substr(0, 69),
-          "Piece placement, turn, and castling rights are restored");
-
-    check(availableKey != expiredKey,
-          "Legal en passant availability distinguishes otherwise identical positions");
-
-    check(board.getPositionCount() == 1,
-          "Position without en passant is counted separately");
+    check(MoveGenerator::getGameStatus(board) == GameStatus::Ongoing,
+          "Bishop and knight provide sufficient material");
 }
 
-// Test disabled history tracking
-void testDisabledHistoryTracking(){
+// Test threefold repetition
+void testThreefoldRepetition(){
     Board board;
+
+    knightCycle(board);
+
+    check(board.getPositionCount() == 2,
+          "Position has occurred twice");
+
+    check(!MoveGenerator::canClaimDraw(board),
+          "Two occurrences do not allow a draw claim");
+
+    knightCycle(board);
+
+    check(board.getPositionCount() == 3,
+          "Position has occurred three times");
+
+    check(MoveGenerator::canClaimDraw(board),
+          "Threefold repetition allows a draw claim");
+
+    check(MoveGenerator::getGameStatus(board) == GameStatus::Ongoing,
+          "Threefold repetition does not automatically end the game");
+
+    knightCycle(board);
+
+    check(MoveGenerator::canClaimDraw(board),
+          "Four occurrences still allow a draw claim");
+
+    check(MoveGenerator::getGameStatus(board) == GameStatus::Ongoing,
+          "Fourfold repetition does not automatically end the game");
+}
+
+// Test fivefold repetition
+void testFivefoldRepetition(){
+    Board board;
+
+    for (int i = 0; i < 4; i++){
+        knightCycle(board);
+    }
+
+    check(board.getPositionCount() == 5,
+          "Position has occurred five times");
+
+    check(MoveGenerator::getGameStatus(board) == GameStatus::DrawFivefoldRepetition,
+          "Fivefold repetition automatically ends the game");
+
+    check(!MoveGenerator::canClaimDraw(board),
+          "Fivefold repetition does not require a draw claim");
+}
+
+// Test 50-move rule
+void testFiftyMoveRule(){
+    Board board;
+
+    // Disable repetition tracking to isolate the half-move counter
+    for (int i = 0; i < 24; i++){
+        knightCycle(board, false);
+    }
+
+    check(board.getHalfMoveCounter() == 96,
+          "Half-move counter reaches 96");
+
+    check(!MoveGenerator::canClaimDraw(board),
+          "Draw cannot be claimed before 100 half-moves");
+
+    knightCycle(board, false);
+
+    check(board.getHalfMoveCounter() == 100,
+          "Half-move counter reaches 100");
+
+    check(MoveGenerator::canClaimDraw(board),
+          "50-move rule allows a draw claim");
+
+    check(MoveGenerator::getGameStatus(board) == GameStatus::Ongoing,
+          "50-move rule does not automatically end the game");
+
+    // Move a pawn to reset the counter
+    board.makeMove(Move(6, 4, 4, 4));
+
+    check(!MoveGenerator::canClaimDraw(board),
+          "Pawn movement removes the 50-move draw claim");
+}
+
+// Test 75-move rule
+void testSeventyFiveMoveRule(){
+    Board board;
+
+    // Disable repetition tracking to isolate the 75-move rule
+    for (int i = 0; i < 37; i++){
+        knightCycle(board, false);
+    }
+
+    check(board.getHalfMoveCounter() == 148,
+          "Half-move counter reaches 148");
+
+    check(MoveGenerator::getGameStatus(board) == GameStatus::Ongoing,
+          "Game remains ongoing before 150 half-moves");
 
     board.makeMove(Move(7, 6, 5, 5), false);
 
-    check(board.getPositionCount() == 0, "Untracked move does not record new position");
+    check(board.getHalfMoveCounter() == 149,
+          "Half-move counter reaches 149");
 
-    check(board.getPiece(5, 5).type == PieceType::Knight,
-          "Untracked move still executes correctly");
+    check(MoveGenerator::getGameStatus(board) == GameStatus::Ongoing,
+          "Game remains ongoing at 149 half-moves");
 
-    check(board.getCurrentTurn() == Color::Black,
-          "Untracked move still switches turns");
+    board.makeMove(Move(0, 6, 2, 5), false);
+
+    check(board.getHalfMoveCounter() == 150,
+          "Half-move counter reaches 150");
+
+    check(MoveGenerator::getGameStatus(board) == GameStatus::DrawSeventyFiveMoveRule,
+          "75-move rule automatically ends the game");
+
+    check(!MoveGenerator::canClaimDraw(board),
+          "75-move draw does not require a claim");
 }
 
-// Test board copying
-void testBoardCopy(){
+// Test checkmate precedence over the 75-move rule
+void testCheckmatePrecedence(){
+    Board board;
+
+    for (int i = 0; i < 37; i++){
+        knightCycle(board, false);
+    }
+
+    // Remove pieces without resetting the half-move counter
+    for (int row = 0; row < 8; row++){
+        for (int col = 0; col < 8; col++){
+            board.setPiece(row, col, Piece());
+        }
+    }
+
+    // Set up a position where White can deliver checkmate
+    board.setPiece(0, 7, Piece(PieceType::King, Color::Black));
+    board.setPiece(2, 6, Piece(PieceType::King, Color::White));
+    board.setPiece(1, 4, Piece(PieceType::Queen, Color::White));
+
+    // White queen moves to f7
+    board.makeMove(Move(1, 4, 1, 5), false);
+
+    // Temporarily restore a non-stalemated position for Black
+    board.setPiece(0, 7, Piece());
+    board.setPiece(0, 0, Piece(PieceType::King, Color::Black));
+
+    // Black makes a quiet move
+    board.makeMove(Move(0, 0, 0, 1), false);
+
+    // Construct the checkmated position at the threshold
+    board.setPiece(0, 1, Piece());
+    board.setPiece(0, 7, Piece(PieceType::King, Color::White));
+
+    board.setPiece(2, 6, Piece(PieceType::King, Color::Black));
+    board.setPiece(1, 5, Piece());
+    board.setPiece(1, 6, Piece(PieceType::Queen, Color::Black));
+
+    check(board.getHalfMoveCounter() == 150,
+          "Checkmate precedence test reaches 150 half-moves");
+
+    check(MoveGenerator::isCheckmate(board),
+          "Current position is checkmate");
+
+    check(MoveGenerator::isSeventyFiveMoveRule(board),
+          "75-move threshold is also reached");
+
+    check(MoveGenerator::getGameStatus(board) == GameStatus::BlackWins,
+          "Checkmate takes precedence over 75-move draw");
+
+    check(!MoveGenerator::canClaimDraw(board),
+          "Checkmated player cannot claim a draw at threshold");
+}
+
+// Test resetting a completed game
+void testReset(){
+    Board board;
+
+    for (int i = 0; i < 4; i++){
+        knightCycle(board);
+    }
+
+    check(MoveGenerator::getGameStatus(board) == GameStatus::DrawFivefoldRepetition,
+          "Game ends before reset");
+
+    board.reset();
+
+    check(MoveGenerator::getGameStatus(board) == GameStatus::Ongoing,
+          "Reset restores ongoing game status");
+
+    check(!MoveGenerator::canClaimDraw(board),
+          "Reset removes previous draw claims");
+}
+
+// Test board preservation
+void testBoardPreservation(){
     Board board;
 
     knightCycle(board);
-
-    Board copy = board;
-
-    check(copy.getPositionCount() == 2, "Board copy preserves position history");
-
-    knightCycle(copy);
-
-    check(copy.getPositionCount() == 3, "Copied board independently records repetitions");
-
-    check(board.getPositionCount() == 2, "Copied board does not modify original history");
-
-    check(!MoveGenerator::isThreefoldRepetition(board) &&
-          MoveGenerator::isThreefoldRepetition(copy),
-          "Repetition detection is independent between board copies");
-}
-
-// Test legal move generation
-void testLegalMoveGeneration(){
-    Board board;
-
     knightCycle(board);
 
-    std::string original = board.getPositionKey();
+    std::string originalKey = board.getPositionKey();
     int originalCount = board.getPositionCount();
+    int originalHalfMoves = board.getHalfMoveCounter();
 
-    auto moves = MoveGenerator::generateLegalMoves(board);
+    MoveGenerator::getGameStatus(board);
+    MoveGenerator::canClaimDraw(board);
 
-    check(moves.size() == 20, "Starting piece placement still has 20 legal moves");
+    check(board.getPositionKey() == originalKey,
+          "Game-state detection preserves position key");
 
-    check(board.getPositionKey() == original, "Legal move generation preserves position key");
+    check(board.getPositionCount() == originalCount,
+          "Game-state detection preserves repetition history");
 
-    check(board.getPositionCount() == originalCount, "Legal move generation preserves history count");
-}
-
-// Test history clearing
-void testClearAndReset(){
-    Board board;
-
-    knightCycle(board);
-    knightCycle(board);
-
-    check(board.getPositionCount() == 3, "Three repetitions recorded before reset");
-
-    board.reset();
-
-    check(board.getPositionCount() == 1, "Reset records starting position exactly once");
-
-    check(!MoveGenerator::isThreefoldRepetition(board), "Reset removes previous repetition status");
-
-    board.clear();
-
-    check(board.getPositionCount() == 0, "Clear removes all recorded positions");
-
-    board.reset();
-
-    check(board.getPositionCount() == 1, "New game begins with clean position history");
+    check(board.getHalfMoveCounter() == originalHalfMoves,
+          "Game-state detection preserves half-move counter");
 }
 
 int main(){
-    testInitialPosition();
-    testPiecePlacement();
-    testCurrentTurn();
-    testRepetition();
-    testHalfMoveCounter();
-    testCastlingRights();
-    testUnavailableEnPassant();
-    testWhiteEnPassant();
-    testBlackEnPassant();
-    testPinnedEnPassant();
-    testEnPassantPositionDifference();
-    testDisabledHistoryTracking();
-    testBoardCopy();
-    testLegalMoveGeneration();
-    testClearAndReset();
+    testStartingPosition();
+    testCheck();
+    testWhiteWins();
+    testBlackWins();
+    testFoolsMate();
+    testStalemate();
+    testInsufficientMaterial();
+    testThreefoldRepetition();
+    testFivefoldRepetition();
+    testFiftyMoveRule();
+    testSeventyFiveMoveRule();
+    testCheckmatePrecedence();
+    testReset();
+    testBoardPreservation();
 
     std::cout << "\nTest Results\n";
     std::cout << "Passed: " << passed << "\n";

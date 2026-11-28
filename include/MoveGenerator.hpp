@@ -4,6 +4,7 @@
 #include <vector>
 #include "Board.hpp"
 #include "Move.hpp"
+#include "GameStatus.hpp"
 
 class MoveGenerator {
 public:
@@ -31,6 +32,9 @@ public:
 
     static bool isThreefoldRepetition(const Board& board);
     static bool isFivefoldRepetition(const Board& board);   
+
+    static GameStatus getGameStatus(const Board& board);
+    static bool canClaimDraw(const Board& board);
 
 
 private:
