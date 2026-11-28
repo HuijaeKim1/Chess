@@ -18,7 +18,7 @@ uint64_t perft(const Board& board, int depth){
 
     std::vector<Move> legalMoves = MoveGenerator::generateLegalMoves(board);
 
-    // At depth 1, return the number of legal moves directly
+    // Optimize: At depth 1, return the number of legal moves directly
     if (depth == 1){
         return legalMoves.size();
     }
