@@ -29,6 +29,9 @@ public:
     static bool isFiftyMoveRule(const Board& board);
     static bool isSeventyFiveMoveRule(const Board& board);
 
+    static bool isThreefoldRepetition(const Board& board);
+    static bool isFivefoldRepetition(const Board& board);   
+
 
 private:
     // Check whether coordinates are inside the board

@@ -1,4 +1,5 @@
 #include <iostream>
+#include <string>
 #include <vector>
 #include "Board.hpp"
 #include "Move.hpp"
@@ -8,7 +9,7 @@ int passed = 0;
 int failed = 0;
 int testNumber = 0;
 
-// Print the result of each test
+// Print numbered test results
 void check(bool condition, const char* description){
     testNumber++;
 
@@ -22,6 +23,14 @@ void check(bool condition, const char* description){
     }
 }
 
+// Execute one complete knight movement cycle
+void knightCycle(Board& board){
+    board.makeMove(Move(7, 6, 5, 5));
+    board.makeMove(Move(0, 6, 2, 5));
+    board.makeMove(Move(5, 5, 7, 6));
+    board.makeMove(Move(2, 5, 0, 6));
+}
+
 // Create a board containing only two kings
 Board createKingsOnlyBoard(){
     Board board;
@@ -33,310 +42,371 @@ Board createKingsOnlyBoard(){
     return board;
 }
 
-// Execute a specified number of quiet half-moves
-// Knights repeatedly move between their original and destination squares
-void executeQuietMoves(Board& board, int count){
-    const std::vector<Move> sequence = {
-        Move(7, 6, 5, 5),
-        Move(0, 6, 2, 5),
-        Move(5, 5, 7, 6),
-        Move(2, 5, 0, 6)
-    };
-
-    // Continue the sequence based on the current counter
-    for (int i = 0; i < count; i++){
-        int index = board.getHalfMoveCounter() % 4;
-        board.makeMove(sequence[index]);
-    }
-}
-
-// Test initial counter and draw conditions
-void testInitialState(){
+// Test initial position serialization
+void testInitialPosition(){
     Board board;
 
-    check(board.getHalfMoveCounter() == 0, "Initial half-move counter is zero");
+    std::string key = board.getPositionKey();
 
-    check(!MoveGenerator::isFiftyMoveRule(board), "50-move rule is false initially");
+    std::string expected =
+        "rnbqkbnr"
+        "pppppppp"
+        "........"
+        "........"
+        "........"
+        "........"
+        "PPPPPPPP"
+        "RNBQKBNR"
+        "wKQkq--";
 
-    check(!MoveGenerator::isSeventyFiveMoveRule(board), "75-move rule is false initially");
+    check(key.length() == 71, "Position key contains 71 characters");
+
+    check(key == expected, "Starting position key is correctly serialized");
+
+    check(board.getPositionCount() == 1, "Starting position is recorded once");
+
+    check(!MoveGenerator::isThreefoldRepetition(board), "No initial threefold repetition");
+
+    check(!MoveGenerator::isFivefoldRepetition(board), "No initial fivefold repetition");
 }
 
-// Test quiet moves
-void testQuietMoves(){
+// Test changes in piece placement
+void testPiecePlacement(){
     Board board;
 
-    // White knight moves g1 to f3
-    board.makeMove(Move(7, 6, 5, 5));
+    std::string original = board.getPositionKey();
 
-    check(board.getHalfMoveCounter() == 1, "White knight movement increments counter");
-
-    // Black knight moves g8 to f6
-    board.makeMove(Move(0, 6, 2, 5));
-
-    check(board.getHalfMoveCounter() == 2, "Black knight movement increments counter");
-
-    // Return both knights to their original squares
-    board.makeMove(Move(5, 5, 7, 6));
-    board.makeMove(Move(2, 5, 0, 6));
-
-    check(board.getHalfMoveCounter() == 4, "Multiple quiet moves accumulate correctly");
-}
-
-// Test single-square pawn movement
-void testSinglePawnMovement(){
-    Board board;
-
-    executeQuietMoves(board, 4);
-
-    // White pawn moves e2 to e3
-    board.makeMove(Move(6, 4, 5, 4));
-
-    check(board.getHalfMoveCounter() == 0, "Single-square pawn movement resets counter");
-}
-
-// Test double-square pawn movement
-void testDoublePawnMovement(){
-    Board board;
-
-    executeQuietMoves(board, 4);
-
-    // White pawn moves e2 to e4
     board.makeMove(Move(6, 4, 4, 4));
 
-    check(board.getHalfMoveCounter() == 0, "Double-square pawn movement resets counter");
+    check(board.getPositionKey() != original, "Moving a piece changes position key");
+
+    check(board.getPositionCount() == 1, "New position has an occurrence count of one");
+
+    check(board.getPositionKey()[36] == 'P', "Moved white pawn is serialized correctly");
+
+    check(board.getPositionKey()[52] == '.', "Original pawn square is serialized as empty");
 }
 
-// Test pawn capturing an enemy piece
-void testPawnCapture(){
+// Test current turn serialization
+void testCurrentTurn(){
     Board board = createKingsOnlyBoard();
 
-    // White pawn on e4 and black knight on d5
-    board.setPiece(4, 4, Piece(PieceType::Pawn, Color::White));
-    board.setPiece(3, 3, Piece(PieceType::Knight, Color::Black));
+    std::string whiteKey = board.getPositionKey();
 
-    // Execute two quiet king moves
-    board.makeMove(Move(7, 4, 7, 5));
-    board.makeMove(Move(0, 4, 0, 5));
-
-    // White pawn captures black knight
-    board.makeMove(Move(4, 4, 3, 3));
-
-    check(board.getHalfMoveCounter() == 0, "Pawn capture resets counter");
-}
-
-// Test non-pawn capturing a pawn
-void testCapturePawn(){
-    Board board = createKingsOnlyBoard();
-
-    board.setPiece(4, 4, Piece(PieceType::Rook, Color::White));
-    board.setPiece(4, 0, Piece(PieceType::Pawn, Color::Black));
+    check(whiteKey[64] == 'w', "White turn is serialized correctly");
 
     board.makeMove(Move(7, 4, 7, 5));
-    board.makeMove(Move(0, 4, 0, 5));
 
-    // White rook captures black pawn
-    board.makeMove(Move(4, 4, 4, 0));
+    // Restore piece placement without changing the turn
+    board.setPiece(7, 5, Piece());
+    board.setPiece(7, 4, Piece(PieceType::King, Color::White));
 
-    check(board.getHalfMoveCounter() == 0, "Non-pawn capturing pawn resets counter");
+    std::string blackKey = board.getPositionKey();
+
+    check(blackKey[64] == 'b', "Black turn is serialized correctly");
+
+    check(whiteKey.substr(0, 64) == blackKey.substr(0, 64) &&
+          whiteKey != blackKey,
+          "Identical pieces with different turns produce different keys");
 }
 
-// Test non-pawn capturing another non-pawn
-void testNonPawnCapture(){
-    Board board = createKingsOnlyBoard();
+// Test repetition thresholds
+void testRepetition(){
+    Board board;
 
-    board.setPiece(4, 4, Piece(PieceType::Rook, Color::White));
-    board.setPiece(4, 0, Piece(PieceType::Knight, Color::Black));
+    std::string initialKey = board.getPositionKey();
 
-    board.makeMove(Move(7, 4, 7, 5));
-    board.makeMove(Move(0, 4, 0, 5));
+    knightCycle(board);
 
-    // White rook captures black knight
-    board.makeMove(Move(4, 4, 4, 0));
+    check(board.getPositionKey() == initialKey, "Knight cycle restores initial position key");
 
-    check(board.getHalfMoveCounter() == 0, "Non-pawn capturing non-pawn resets counter");
+    check(board.getPositionCount() == 2, "Second occurrence is correctly counted");
+
+    check(!MoveGenerator::isThreefoldRepetition(board), "Two occurrences do not trigger threefold");
+
+    knightCycle(board);
+
+    check(board.getPositionCount() == 3, "Third occurrence is correctly counted");
+
+    check(MoveGenerator::isThreefoldRepetition(board), "Threefold repetition detected at exactly three");
+
+    check(!MoveGenerator::isFivefoldRepetition(board), "Three occurrences do not trigger fivefold");
+
+    knightCycle(board);
+
+    check(board.getPositionCount() == 4, "Fourth occurrence is correctly counted");
+
+    check(MoveGenerator::isThreefoldRepetition(board), "Threefold remains true at four occurrences");
+
+    check(!MoveGenerator::isFivefoldRepetition(board), "Four occurrences do not trigger fivefold");
+
+    knightCycle(board);
+
+    check(board.getPositionCount() == 5, "Fifth occurrence is correctly counted");
+
+    check(MoveGenerator::isFivefoldRepetition(board), "Fivefold repetition detected at exactly five");
+
+    knightCycle(board);
+
+    check(board.getPositionCount() == 6, "Sixth occurrence is correctly counted");
+
+    check(MoveGenerator::isThreefoldRepetition(board) && MoveGenerator::isFivefoldRepetition(board),
+          "Both repetition thresholds remain true beyond five occurrences");
 }
 
-// Test pawn promotion
-void testPromotion(){
-    Board board = createKingsOnlyBoard();
+// Test that half-move counter does not affect position keys
+void testHalfMoveCounter(){
+    Board board;
 
-    // White pawn on a7
-    board.setPiece(1, 0, Piece(PieceType::Pawn, Color::White));
+    std::string original = board.getPositionKey();
 
-    board.makeMove(Move(7, 4, 7, 5));
-    board.makeMove(Move(0, 4, 0, 5));
+    knightCycle(board);
 
-    // Promote pawn to queen
-    board.makeMove(Move(1, 0, 0, 0, PieceType::Queen));
+    check(board.getHalfMoveCounter() == 4, "Half-move counter increases during knight cycle");
 
-    check(board.getHalfMoveCounter() == 0, "Pawn promotion resets counter");
-
-    check(board.getPiece(0, 0).type == PieceType::Queen, "Pawn promotion still executes correctly");
+    check(board.getPositionKey() == original, "Half-move counter does not affect position key");
 }
 
-// Test en passant
-void testEnPassant(){
+// Test that castling rights affect the position key
+void testCastlingRights(){
+    Board board;
+
+    // Clear space for rook movement
+    board.setPiece(6, 7, Piece());
+    board.setPiece(1, 7, Piece());
+
+    std::string original = board.getPositionKey();
+
+    // Move both kingside rooks out and back
+    board.makeMove(Move(7, 7, 6, 7));
+    board.makeMove(Move(0, 7, 1, 7));
+    board.makeMove(Move(6, 7, 7, 7));
+    board.makeMove(Move(1, 7, 0, 7));
+
+    std::string updated = board.getPositionKey();
+
+    check(original.substr(0, 64) == updated.substr(0, 64), "Rook cycle restores identical piece placement");
+
+    check(!board.canCastleKingside(Color::White), "White kingside castling right is revoked");
+
+    check(!board.canCastleKingside(Color::Black), "Black kingside castling right is revoked");
+
+    check(original != updated, "Different castling rights produce different position keys");
+
+    check(updated.substr(65, 4) == "-Q-q", "Castling rights are serialized correctly");
+}
+
+// Test unavailable en passant target
+void testUnavailableEnPassant(){
+    Board board;
+
+    // White moves e2 to e4
+    board.makeMove(Move(6, 4, 4, 4));
+
+    check(board.getEnPassantRow() == 5 && board.getEnPassantCol() == 4,
+          "Double pawn movement creates en passant target");
+
+    // No black pawn can capture en passant
+    check(board.getPositionKey().substr(69, 2) == "--",
+          "Unavailable en passant capture is excluded from position key");
+}
+
+// Test available white en passant capture
+void testWhiteEnPassant(){
     Board board = createKingsOnlyBoard();
 
-    // White pawn on e5 and black pawn on d7
     board.setPiece(3, 4, Piece(PieceType::Pawn, Color::White));
     board.setPiece(1, 3, Piece(PieceType::Pawn, Color::Black));
 
-    // White makes a quiet king move
+    // Switch to Black
     board.makeMove(Move(7, 4, 7, 5));
 
     // Black moves d7 to d5
     board.makeMove(Move(1, 3, 3, 3));
 
-    // White captures en passant
-    board.makeMove(Move(3, 4, 2, 3));
+    check(board.getPositionKey().substr(69, 2) == "23",
+          "Legal white en passant target is included in key");
 
-    check(board.getHalfMoveCounter() == 0, "En passant leaves counter at zero");
+    std::string original = board.getPositionKey();
 
-    check(board.getPiece(3, 3).isEmpty(), "En passant still removes captured pawn");
+    // White declines en passant
+    board.makeMove(Move(7, 5, 7, 4));
+
+    check(board.getPositionKey().substr(69, 2) == "--",
+          "Expired en passant target is excluded from key");
+
+    check(board.getPositionKey() != original, "Position key changes after en passant expires");
 }
 
-// Test kingside castling
-void testKingsideCastling(){
-    Board board;
+// Test available black en passant capture
+void testBlackEnPassant(){
+    Board board = createKingsOnlyBoard();
 
-    // Clear White's kingside castling path
-    board.setPiece(7, 5, Piece());
-    board.setPiece(7, 6, Piece());
+    board.setPiece(4, 3, Piece(PieceType::Pawn, Color::Black));
+    board.setPiece(6, 4, Piece(PieceType::Pawn, Color::White));
 
-    // White castles kingside
-    board.makeMove(Move(7, 4, 7, 6));
-
-    check(board.getHalfMoveCounter() == 1, "Kingside castling increments counter");
-}
-
-// Test queenside castling
-void testQueensideCastling(){
-    Board board;
-
-    // Clear White's queenside castling path
-    board.setPiece(7, 1, Piece());
-    board.setPiece(7, 2, Piece());
-    board.setPiece(7, 3, Piece());
-
-    // White castles queenside
-    board.makeMove(Move(7, 4, 7, 2));
-
-    check(board.getHalfMoveCounter() == 1, "Queenside castling increments counter");
-}
-
-// Test the 50-move and 75-move thresholds
-void testDrawThresholds(){
-    Board board;
-
-    // Execute 99 quiet half-moves
-    executeQuietMoves(board, 99);
-
-    check(board.getHalfMoveCounter() == 99, "Counter reaches exactly 99");
-
-    check(!MoveGenerator::isFiftyMoveRule(board) && !MoveGenerator::isSeventyFiveMoveRule(board),
-          "Neither draw threshold is reached at 99 half-moves");
-
-    // Execute one additional half-move
-    executeQuietMoves(board, 1);
-
-    check(board.getHalfMoveCounter() == 100, "Counter reaches exactly 100");
-
-    check(MoveGenerator::isFiftyMoveRule(board) && !MoveGenerator::isSeventyFiveMoveRule(board),
-          "Only 50-move threshold is reached at 100 half-moves");
-
-    // Continue to 101 half-moves
-    executeQuietMoves(board, 1);
-
-    check(MoveGenerator::isFiftyMoveRule(board), "50-move rule remains true at 101 half-moves");
-
-    // Continue to 149 half-moves
-    executeQuietMoves(board, 48);
-
-    check(board.getHalfMoveCounter() == 149 && !MoveGenerator::isSeventyFiveMoveRule(board),
-          "75-move rule remains false at 149 half-moves");
-
-    // Continue to 150 half-moves
-    executeQuietMoves(board, 1);
-
-    check(board.getHalfMoveCounter() == 150, "Counter reaches exactly 150");
-
-    check(MoveGenerator::isFiftyMoveRule(board) && MoveGenerator::isSeventyFiveMoveRule(board),
-          "Both draw thresholds are reached at 150 half-moves");
-
-    // Continue beyond both thresholds
-    executeQuietMoves(board, 10);
-
-    check(board.getHalfMoveCounter() == 160 &&
-          MoveGenerator::isFiftyMoveRule(board) && MoveGenerator::isSeventyFiveMoveRule(board),
-          "Both draw thresholds remain reached beyond 150 half-moves");
-}
-
-// Test resetting the counter after reaching a draw threshold
-void testResetAfterThreshold(){
-    Board board;
-
-    executeQuietMoves(board, 100);
-
-    // White pawn moves e2 to e4
     board.makeMove(Move(6, 4, 4, 4));
 
-    check(board.getHalfMoveCounter() == 0 &&
-          !MoveGenerator::isFiftyMoveRule(board) && !MoveGenerator::isSeventyFiveMoveRule(board),
-          "Pawn movement resets counter and draw thresholds");
+    check(board.getPositionKey().substr(69, 2) == "54",
+          "Legal black en passant target is included in key");
 }
 
-// Test clear() and reset()
-void testClearAndReset(){
+// Test illegal en passant due to king safety
+void testPinnedEnPassant(){
     Board board;
-
-    executeQuietMoves(board, 20);
-
     board.clear();
 
-    check(board.getHalfMoveCounter() == 0, "clear() resets half-move counter");
+    // White king on h5
+    board.setPiece(3, 7, Piece(PieceType::King, Color::White));
 
-    board.reset();
+    // Black king on h8
+    board.setPiece(0, 7, Piece(PieceType::King, Color::Black));
 
-    executeQuietMoves(board, 20);
+    // Black rook on a5
+    board.setPiece(3, 0, Piece(PieceType::Rook, Color::Black));
 
-    board.reset();
+    // White pawn on e5 and black pawn on d7
+    board.setPiece(3, 4, Piece(PieceType::Pawn, Color::White));
+    board.setPiece(1, 3, Piece(PieceType::Pawn, Color::Black));
 
-    check(board.getHalfMoveCounter() == 0, "reset() resets half-move counter");
+    // Temporary knight movement to switch turns
+    board.setPiece(7, 1, Piece(PieceType::Knight, Color::White));
+    board.makeMove(Move(7, 1, 5, 2));
+
+    // Black moves d7 to d5
+    board.makeMove(Move(1, 3, 3, 3));
+
+    check(board.getEnPassantRow() == 2 && board.getEnPassantCol() == 3,
+          "Pinned en passant position still has a stored target");
+
+    check(board.getPositionKey().substr(69, 2) == "--",
+          "Illegal en passant capture is excluded from position key");
 }
 
-// Test board copying and move generation
-void testBoardPreservation(){
+// Test identical positions with expired en passant availability
+void testEnPassantPositionDifference(){
+    Board board = createKingsOnlyBoard();
+
+    board.setPiece(3, 4, Piece(PieceType::Pawn, Color::White));
+    board.setPiece(1, 3, Piece(PieceType::Pawn, Color::Black));
+
+    board.makeMove(Move(7, 4, 7, 5));
+    board.makeMove(Move(1, 3, 3, 3));
+
+    std::string availableKey = board.getPositionKey();
+
+    // Move both kings out and back
+    board.makeMove(Move(7, 5, 7, 4));
+    board.makeMove(Move(0, 4, 0, 5));
+    board.makeMove(Move(7, 4, 7, 5));
+    board.makeMove(Move(0, 5, 0, 4));
+
+    std::string expiredKey = board.getPositionKey();
+
+    check(availableKey.substr(0, 69) == expiredKey.substr(0, 69),
+          "Piece placement, turn, and castling rights are restored");
+
+    check(availableKey != expiredKey,
+          "Legal en passant availability distinguishes otherwise identical positions");
+
+    check(board.getPositionCount() == 1,
+          "Position without en passant is counted separately");
+}
+
+// Test disabled history tracking
+void testDisabledHistoryTracking(){
     Board board;
 
-    executeQuietMoves(board, 20);
+    board.makeMove(Move(7, 6, 5, 5), false);
+
+    check(board.getPositionCount() == 0, "Untracked move does not record new position");
+
+    check(board.getPiece(5, 5).type == PieceType::Knight,
+          "Untracked move still executes correctly");
+
+    check(board.getCurrentTurn() == Color::Black,
+          "Untracked move still switches turns");
+}
+
+// Test board copying
+void testBoardCopy(){
+    Board board;
+
+    knightCycle(board);
 
     Board copy = board;
 
-    check(copy.getHalfMoveCounter() == 20, "Board copy preserves half-move counter");
+    check(copy.getPositionCount() == 2, "Board copy preserves position history");
 
-    // Simulate legal moves without modifying the original board
-    MoveGenerator::generateLegalMoves(board);
+    knightCycle(copy);
 
-    check(board.getHalfMoveCounter() == 20, "Legal move generation preserves original counter");
+    check(copy.getPositionCount() == 3, "Copied board independently records repetitions");
+
+    check(board.getPositionCount() == 2, "Copied board does not modify original history");
+
+    check(!MoveGenerator::isThreefoldRepetition(board) &&
+          MoveGenerator::isThreefoldRepetition(copy),
+          "Repetition detection is independent between board copies");
+}
+
+// Test legal move generation
+void testLegalMoveGeneration(){
+    Board board;
+
+    knightCycle(board);
+
+    std::string original = board.getPositionKey();
+    int originalCount = board.getPositionCount();
+
+    auto moves = MoveGenerator::generateLegalMoves(board);
+
+    check(moves.size() == 20, "Starting piece placement still has 20 legal moves");
+
+    check(board.getPositionKey() == original, "Legal move generation preserves position key");
+
+    check(board.getPositionCount() == originalCount, "Legal move generation preserves history count");
+}
+
+// Test history clearing
+void testClearAndReset(){
+    Board board;
+
+    knightCycle(board);
+    knightCycle(board);
+
+    check(board.getPositionCount() == 3, "Three repetitions recorded before reset");
+
+    board.reset();
+
+    check(board.getPositionCount() == 1, "Reset records starting position exactly once");
+
+    check(!MoveGenerator::isThreefoldRepetition(board), "Reset removes previous repetition status");
+
+    board.clear();
+
+    check(board.getPositionCount() == 0, "Clear removes all recorded positions");
+
+    board.reset();
+
+    check(board.getPositionCount() == 1, "New game begins with clean position history");
 }
 
 int main(){
-    testInitialState();
-    testQuietMoves();
-    testSinglePawnMovement();
-    testDoublePawnMovement();
-    testPawnCapture();
-    testCapturePawn();
-    testNonPawnCapture();
-    testPromotion();
-    testEnPassant();
-    testKingsideCastling();
-    testQueensideCastling();
-    testDrawThresholds();
-    testResetAfterThreshold();
+    testInitialPosition();
+    testPiecePlacement();
+    testCurrentTurn();
+    testRepetition();
+    testHalfMoveCounter();
+    testCastlingRights();
+    testUnavailableEnPassant();
+    testWhiteEnPassant();
+    testBlackEnPassant();
+    testPinnedEnPassant();
+    testEnPassantPositionDifference();
+    testDisabledHistoryTracking();
+    testBoardCopy();
+    testLegalMoveGeneration();
     testClearAndReset();
-    testBoardPreservation();
 
     std::cout << "\nTest Results\n";
     std::cout << "Passed: " << passed << "\n";

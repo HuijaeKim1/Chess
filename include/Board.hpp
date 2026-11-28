@@ -3,6 +3,8 @@
 #include <array>
 #include "Piece.hpp"
 #include "Move.hpp"
+#include <string>
+#include <unordered_map>
 
 class Board {
 private:
@@ -26,6 +28,11 @@ private:
 
     int halfMoveCounter = 0;
 
+    // Stores the board layout
+    std::unordered_map<std::string, int> positionHistory;
+
+    void recordPosition();
+
 public:
     Board();
 
@@ -43,7 +50,7 @@ public:
 
     void print() const;
 
-    void makeMove(const Move& move);
+    void makeMove(const Move& move, bool trackHistory = true);
 
     bool canCastleKingside(Color color) const;
     bool canCastleQueenside(Color color) const;
@@ -52,4 +59,8 @@ public:
     int getEnPassantCol() const;
 
     int getHalfMoveCounter() const;
+
+    std::string getPositionKey() const;
+
+    int getPositionCount() const;
 };

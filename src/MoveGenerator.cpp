@@ -484,19 +484,20 @@ bool MoveGenerator::isInCheck(const Board& board, Color color){
 std::vector<Move> MoveGenerator::generateLegalMoves(const Board& board){
     std::vector<Move> legalMoves;
 
-    Color playerColor = board.getCurrentTurn();
+    Color color = board.getCurrentTurn();
 
     std::vector<Move> gen = generatePseudoLegalMoves(board);
+
     for (const auto& move : gen){
         Board tempBoard = board;
 
-        tempBoard.makeMove(move);
+        // Simulate the move without recording position history
+        tempBoard.makeMove(move, false);
 
-        // If the king is not checked, it's a legal move
-        if (!isInCheck(tempBoard, playerColor)){
+        // Keep the move if it does not expose our king to check
+        if (!isInCheck(tempBoard, color)){
             legalMoves.push_back(move);
         }
-
     }
 
     return legalMoves;
@@ -591,4 +592,14 @@ bool MoveGenerator::isFiftyMoveRule(const Board& board){
 // Check whether the 75-move threshold has been reached
 bool MoveGenerator::isSeventyFiveMoveRule(const Board& board){
     return board.getHalfMoveCounter() >= 150;
+}
+
+// Check whether the current position has occurred at least three times
+bool MoveGenerator::isThreefoldRepetition(const Board& board){
+    return board.getPositionCount() >= 3;
+}
+
+// Check whether the current position has occurred at least five times
+bool MoveGenerator::isFivefoldRepetition(const Board& board){
+    return board.getPositionCount() >= 5;
 }

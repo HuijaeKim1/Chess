@@ -2,6 +2,7 @@
 #include <iostream>
 #include <cctype>
 #include <cstdlib>
+#include "MoveGenerator.hpp"
 using namespace std;
 
 
@@ -23,6 +24,9 @@ void Board::clear() {
     enPassantCol = -1;
 
     halfMoveCounter = 0;
+
+    // Clear all recorded position history
+    positionHistory.clear();
 }
 
 void Board::reset() {
@@ -58,6 +62,9 @@ void Board::reset() {
     whiteCanCastleQueenside = true;
     blackCanCastleKingside = true;
     blackCanCastleQueenside = true;
+
+    // Record the initial position
+    recordPosition();
 }
 
 Piece Board::getPiece(int row, int col) const{
@@ -137,7 +144,7 @@ void Board::switchTurn(){
     currentTurn = (currentTurn == Color::White) ? Color::Black : Color::White;
 }
 
-void Board::makeMove(const Move& move){
+void Board::makeMove(const Move& move, bool trackHistory){
     // Retrieve the piece that we want to move
     Piece retrieve = getPiece(move.fromRow, move.fromCol);
 
@@ -267,6 +274,11 @@ void Board::makeMove(const Move& move){
     // Clear the original square
     setPiece(move.fromRow, move.fromCol, Piece());
     switchTurn();
+
+    // Record the resulting position if history tracking is enabled
+    if (trackHistory){
+        recordPosition();
+    }
 }
 
 bool Board::canCastleKingside(Color color) const{
@@ -287,4 +299,132 @@ int Board::getEnPassantCol() const{
 
 int Board::getHalfMoveCounter() const{
     return halfMoveCounter;
+}
+
+// Serialize the board position into a unique string key
+std::string Board::getPositionKey() const{
+    std::string key;
+
+    for (int row = 0; row < 8; row++){
+        for (int col = 0; col < 8; col++){
+            Piece piece = getPiece(row, col);
+            char symbol = '.';
+
+            switch (piece.type) {
+                case PieceType::None:
+                    symbol = '.';
+                    break;
+
+                case PieceType::Pawn:
+                    symbol = 'P';
+                    break;
+
+                case PieceType::Knight:
+                    symbol = 'N';
+                    break;
+
+                case PieceType::Bishop:
+                    symbol = 'B';
+                    break;
+
+                case PieceType::Rook:
+                    symbol = 'R';
+                    break;
+
+                case PieceType::Queen:
+                    symbol = 'Q';
+                    break;
+
+                case PieceType::King:
+                    symbol = 'K';
+                    break;
+            }
+
+            if (piece.color == Color::Black){
+                symbol = static_cast<char>(std::tolower(symbol));
+            }
+
+            key.push_back(symbol);
+
+        }
+    }
+    // Append current player's turn
+    key.push_back((currentTurn == Color::White) ? 'w' : 'b');
+
+    // Append castling rights
+    key.push_back(whiteCanCastleKingside ? 'K' : '-');
+    key.push_back(whiteCanCastleQueenside ? 'Q' : '-');
+    key.push_back(blackCanCastleKingside ? 'k' : '-');
+    key.push_back(blackCanCastleQueenside ? 'q' : '-');
+
+    // Check whether a legal en passant capture is available
+    bool canEnPassant = false;
+
+    if (enPassantRow != -1 && enPassantCol != -1){
+        int direction = (currentTurn == Color::White) ? -1 : 1;
+        int pawnRow = enPassantRow - direction;
+
+        // Check both possible adjacent capturing pawns
+        for (int offset : {-1, 1}){
+            int pawnCol = enPassantCol + offset;
+
+            if (pawnRow < 0 || pawnRow >= 8 || pawnCol < 0 || pawnCol >= 8){
+                continue;
+            }
+
+            Piece pawn = getPiece(pawnRow, pawnCol);
+            Piece adjacent = getPiece(pawnRow, enPassantCol);
+
+            // Verify that both pawns are present and belong to opposing players
+            if (pawn.type == PieceType::Pawn && pawn.color == currentTurn &&
+                adjacent.type == PieceType::Pawn && adjacent.color != currentTurn &&
+                getPiece(enPassantRow, enPassantCol).isEmpty()){
+
+                // Simulate the capture without calling makeMove()
+                Board tempBoard = *this;
+
+                tempBoard.setPiece(pawnRow, pawnCol, Piece());
+                tempBoard.setPiece(pawnRow, enPassantCol, Piece());
+                tempBoard.setPiece(enPassantRow, enPassantCol, pawn);
+
+                // Verify that the capture does not expose our king
+                if (!MoveGenerator::isInCheck(tempBoard, currentTurn)){
+                    canEnPassant = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    // Append the en passant target
+    if (canEnPassant){
+        key.push_back('0' + enPassantRow);
+        key.push_back('0' + enPassantCol);
+    }
+    else{
+        key += "--";
+    }
+
+    return key;
+}
+
+// Record the occurrence of the current board position
+void Board::recordPosition() {
+    std::string key = getPositionKey();
+    positionHistory[key]++;
+}
+
+// Return the number of occurrences of the current position
+int Board::getPositionCount() const{
+    std::string key = getPositionKey();
+
+    // Search for the current position
+    auto it = positionHistory.find(key);
+
+    // If the position has not been recorded
+    if (it == positionHistory.end()){
+        return 0;
+    }
+
+    return it->second;
 }
